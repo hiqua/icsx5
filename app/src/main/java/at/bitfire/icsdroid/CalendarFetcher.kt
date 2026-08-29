@@ -103,20 +103,38 @@ open class CalendarFetcher(
         try {
             val contentResolver = context.contentResolver
 
-            // We could check LAST_MODIFIED from the DocumentProvider here, but it's not clear whether it's reliable enough
+            // Check if URI is a tree URI directly or document in tree URI
+            if (DocumentsContract.isTreeUri(uri)) {
+                fetchLocalFromTree(uri)
+                return
+            }
+
+            // Standard document URI attempt
             var displayName: String? = null
             contentResolver.query(
                 uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
                 null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     displayName = cursor.getString(0)
-                    //lastModified = cursor.getLong(1)
                     Log.i(Constants.TAG, "Get metadata from SAF: displayName = $displayName")
                 }
             }
 
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                onSuccess(inputStream, null, null, null, displayName)
+            try {
+                contentResolver.openInputStream(uri)?.use { inputStream ->
+                    onSuccess(inputStream, null, null, null, displayName)
+                    return
+                }
+            } catch (e: Exception) {
+                // If direct opening failed (e.g., file replaced, document ID changed), attempt tree fallback if document ID is tree-based
+                val resolvedUri = resolveUriInTree(uri, displayName)
+                if (resolvedUri != null) {
+                    contentResolver.openInputStream(resolvedUri)?.use { inputStream ->
+                        onSuccess(inputStream, null, null, null, displayName)
+                        return
+                    }
+                }
+                throw e
             }
         } catch (e: FileNotFoundException) {
             // file not there (anymore)
@@ -128,6 +146,68 @@ open class CalendarFetcher(
             // other error
             Log.e(Constants.TAG, "Couldn't open SAF document", e)
             onError(e)
+        }
+    }
+
+    private suspend fun fetchLocalFromTree(treeUri: Uri) {
+        val contentResolver = context.contentResolver
+        val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeId)
+
+        contentResolver.query(
+            childrenUri,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
+            null, null, null
+        )?.use { cursor ->
+            val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(idIndex)
+                val displayName = cursor.getString(nameIndex)
+                val mimeType = cursor.getString(mimeIndex)
+
+                if (mimeType != DocumentsContract.Document.MIME_TYPE_DIR && (displayName.endsWith(".ics", ignoreCase = true) || mimeType == "text/calendar")) {
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    contentResolver.openInputStream(docUri)?.use { inputStream ->
+                        onSuccess(inputStream, null, null, null, displayName)
+                        return
+                    }
+                }
+            }
+        }
+        throw FileNotFoundException("No calendar file found in directory tree")
+    }
+
+    private fun resolveUriInTree(docUri: Uri, expectedDisplayName: String?): Uri? {
+        if (expectedDisplayName == null) return null
+        return try {
+            if (!DocumentsContract.isTreeUri(docUri)) return null
+            val treeId = DocumentsContract.getTreeDocumentId(docUri)
+            val treeUri = DocumentsContract.buildTreeDocumentUri(docUri.authority, treeId)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeId)
+
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null, null, null
+            )?.use { cursor ->
+                val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+
+                while (cursor.moveToNext()) {
+                    val displayName = cursor.getString(nameIndex)
+                    if (expectedDisplayName.equals(displayName, ignoreCase = true)) {
+                        val docId = cursor.getString(idIndex)
+                        return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    }
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.w(Constants.TAG, "Failed to resolve SAF document URI in tree", e)
+            null
         }
     }
 

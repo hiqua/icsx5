@@ -80,6 +80,7 @@ fun EnterUrlComposable(
     validationResult: ResourceInfo?,
     onValidationResultDismiss: () -> Unit,
     onPickFileRequested: () -> Unit,
+    onPickFolderRequested: () -> Unit = {},
     onSubmit: () -> Unit
 ) {
     validationResult?.exception?.let { exception ->
@@ -206,7 +207,8 @@ fun EnterUrlComposable(
                             onSubmit,
                             urlError,
                             isVerifyingUrl,
-                            onPickFileRequested
+                            onPickFileRequested,
+                            onPickFolderRequested
                         )
                     }
                 }
@@ -302,7 +304,8 @@ private fun ColumnScope.SubscribeToFile(
     onSubmit: () -> Unit,
     error: String?,
     verifying: Boolean,
-    onPickFileRequested: () -> Unit
+    onPickFileRequested: () -> Unit,
+    onPickFolderRequested: () -> Unit
 ) {
     ResourceInput(
         filename,
@@ -314,6 +317,19 @@ private fun ColumnScope.SubscribeToFile(
         readOnly = true,
         onPickFileRequested
     )
+    Spacer(modifier = Modifier.height(12.dp))
+    androidx.compose.material3.OutlinedButton(
+        onClick = onPickFolderRequested,
+        enabled = !verifying,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            Icons.Default.FolderOpen,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 8.dp)
+        )
+        Text("PICK FOLDER (RECOMMENDED FOR FILE SYNC)")
+    }
 }
 
 @Composable
