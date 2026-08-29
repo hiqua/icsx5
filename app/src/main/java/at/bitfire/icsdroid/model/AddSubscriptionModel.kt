@@ -350,19 +350,40 @@ class AddSubscriptionModel @AssistedInject constructor(
         if (uri == null) return
 
         // keep the picked file accessible after the first sync and reboots
-        context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
-        )
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            Log.w(Constants.TAG, "Could not take persistable URI permission for $uri", e)
+        }
         subscriptionSettingsUseCase.setUrl(uri.toString())
 
         // Get file name
         val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            cursor.getString(name)
+            if (name != -1) cursor.getString(name) else null
         }
         subscriptionSettingsUseCase.setFileName(displayName)
+
+        checkUrlIntroductionPage()
+    }
+
+    fun onFolderPicked(uri: Uri?) {
+        if (uri == null) return
+
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+            Log.w(Constants.TAG, "Could not take persistable URI permission for tree $uri", e)
+        }
+        subscriptionSettingsUseCase.setUrl(uri.toString())
+        subscriptionSettingsUseCase.setFileName(uri.lastPathSegment)
 
         checkUrlIntroductionPage()
     }

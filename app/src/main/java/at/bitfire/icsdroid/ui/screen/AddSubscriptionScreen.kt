@@ -61,6 +61,10 @@ fun AddSubscriptionScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? -> model.onFilePicked(uri) }
 
+    val pickFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? -> model.onFolderPicked(uri) }
+
     LaunchedEffect(Unit) {
         model.onVerificationSucceeded {
             // When the model verifies a resource, scroll to the next page
@@ -108,7 +112,8 @@ fun AddSubscriptionScreen(
             isCreating = model.uiState.isCreating,
             validationResult = model.uiState.verificationResult,
             onResetResult = model::resetValidationResult,
-            onPickFileRequested = { pickFile.launch(arrayOf("text/calendar")) },
+            onPickFileRequested = { pickFile.launch(arrayOf("*/*")) },
+            onPickFolderRequested = { pickFolder.launch(null) },
             onNextRequested = { page: Int ->
                 when (page) {
                     // First page (Enter Url)
@@ -171,6 +176,7 @@ fun AddSubscriptionScreen(
     validationResult: ResourceInfo?,
     onResetResult: () -> Unit,
     onPickFileRequested: () -> Unit,
+    onPickFolderRequested: () -> Unit = {},
     onNextRequested: (page: Int) -> Unit,
     onNavigationClicked: () -> Unit
 ) {
@@ -209,6 +215,7 @@ fun AddSubscriptionScreen(
                     validationResult = validationResult,
                     onValidationResultDismiss = onResetResult,
                     onPickFileRequested = onPickFileRequested,
+                    onPickFolderRequested = onPickFolderRequested,
                     onSubmit = { onNextRequested(0) }
                 )
 
